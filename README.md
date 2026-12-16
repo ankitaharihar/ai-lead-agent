@@ -19,7 +19,7 @@ When a customer submits the enquiry form, the agent does the rest automatically:
  
 1. **Saves** the lead to a Google Sheet (a lightweight CRM)
 2. **AI reads the requirement** and marks it 🔥 **Hot** / 🔔 **Warm** / ❄️ **Cold**
-3. **AI writes a personalized reply** and emails it to the customer within seconds
+3. **AI writes a personalized reply** and emails it to the customer within seconds (Cold leads are politely asked for more details)
 4. **Alerts the owner** by email, e.g. `🔥 Hot lead: Rahul`
 5. Sends a **9 AM daily summary** of all leads still marked `New`
  
@@ -45,7 +45,7 @@ flowchart LR
 | Feature | How it works |
 |---|---|
 | Instant lead capture | Installable `onFormSubmit` trigger appends each response to the `Leads` sheet |
-| AI lead scoring | Gemini classifies each lead as Hot / Warm / Cold from the requirement text |
+| AI lead scoring | Gemini classifies each lead as Hot / Warm / Cold using defined criteria and few-shot examples |
 | AI auto-reply | Gemini writes a short, personalized email sent to the customer immediately |
 | Owner alerts | Email with all lead details, the priority and the exact reply that was sent |
 | Daily digest | Time-based trigger sends an HTML table of `New` leads at 9 AM IST |
@@ -61,6 +61,30 @@ flowchart LR
 - **Structured AI output.** Gemini returns JSON (`responseMimeType: application/json`), so the response is parsed reliably instead of scraped from free text.
 - **Idempotency.** The daily digest marks processed rows, so the same lead is never reported twice.
 - **Data hygiene.** Inputs are trimmed, and phone numbers are stored as text so leading zeros aren't lost.
+ 
+---
+ 
+## 🎯 Improving AI Accuracy
+ 
+The first version classified test messages like `"Testing"` as **Warm**, which is wrong. I fixed it with four prompt-engineering techniques:
+ 
+| Technique | What I changed |
+|---|---|
+| **Clear criteria** | Defined exactly what makes a lead Hot (need + urgency/budget), Warm (need, still exploring) and Cold (no real business need) |
+| **Few-shot examples** | Added example requirements for each label, including test messages and single words as Cold |
+| **Low temperature** | Set `temperature: 0.2` so the same input gets a consistent label |
+| **Output validation** | Any label other than Hot / Warm / Cold is forced to Warm |
+ 
+Cold leads now get a reply asking for more details instead of a promise to call back.
+ 
+**Result on the test set (`testAI`):**
+ 
+| Requirement | Before | After |
+|---|---|---|
+| "Online store for my clothing shop, budget ready, start next week" | Hot | 🔥 Hot |
+| "Thinking about a chatbot for my clinic" | Warm | 🔔 Warm |
+| "Testing" | Warm ❌ | ❄️ Cold ✅ |
+| "brain" | Cold | ❄️ Cold |
  
 ---
  
@@ -119,4 +143,5 @@ flowchart LR
 **Ankita Harihar (Ani)**, aspiring AI Engineer
  
 [GitHub](https://github.com/ankitaharihar) · [LinkedIn](https://www.linkedin.com/in/ankita-harihar/) · [Medium](https://medium.com/@AnkitaHarihar)
+ 
  
