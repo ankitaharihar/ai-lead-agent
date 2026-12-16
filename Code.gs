@@ -1,24 +1,16 @@
-/**
- * AI Lead Management Agent
- * Google Apps Script + Google Sheets + Google Forms + Gmail + Gemini API
- *
- * Setup: add GEMINI_API_KEY in Project Settings → Script Properties.
- * Never hard-code the API key in this file.
- */
-
 // ====== SETTINGS ======
 const SHEET_NAME = 'Leads';
-const EMAIL_TO = 'your-email@gmail.com';        // owner alerts go here
-const BUSINESS_NAME = 'Ani Tech Solutions';     // business name shown to customers
-const MODEL = 'gemini-3.5-flash-lite';          // Gemini model
+const EMAIL_TO = 'ani.automation.bot@gmail.com';   // owner alerts go here
+const BUSINESS_NAME = 'Ani Tech Solutions';        // business name shown to customers
+const MODEL = 'gemini-3.5-flash-lite';             // Gemini model
 
-// Run ONCE: adds the AI columns to an existing sheet
+// Run ONCE: adds the AI columns (already done)
 function addAiColumns() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
   sheet.getRange('G1:I1').setValues([['Email', 'Priority', 'AI Reply']]).setFontWeight('bold');
 }
 
-// AI brain: decides priority + writes a reply (falls back safely on any error)
+// 🤖 AI brain: decides priority + writes a reply
 function analyzeLead(name, requirement) {
   const fallback = {
     priority: 'Warm',
@@ -28,13 +20,29 @@ function analyzeLead(name, requirement) {
     const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
     if (!key) return fallback;
 
-    const prompt = `You are an assistant for "${BUSINESS_NAME}". A new customer lead arrived.
+    const prompt = `You are a lead-qualification assistant for "${BUSINESS_NAME}", a company that builds websites, chatbots and automations.
+
+A new customer lead arrived:
 Name: ${name}
 Requirement: ${requirement}
 
-Return JSON with exactly two fields:
-"priority": "Hot" if the requirement is clear and specific with buying intent, "Warm" if somewhat clear, "Cold" if vague, spam or just testing.
-"reply": a short, friendly email to the customer (max 80 words). Thank them by name, mention their requirement, and say the team will contact them within 24 hours. Never promise prices, discounts or deadlines. Sign off as "${BUSINESS_NAME} Team".`;
+STEP 1: Classify the lead using these rules:
+- "Hot": a specific, real business need AND a sign of urgency, timeline or budget.
+  Examples: "Need an online store for my shop, want to start next week", "Budget ready for a clinic booking app, need it this month".
+- "Warm": a real business need, but still exploring, with no timeline or budget.
+  Examples: "Thinking about a chatbot for my clinic", "Want to know the cost of a website".
+- "Cold": NOT a real business need. Test messages, single words, gibberish, jokes, greetings or unrelated text.
+  Examples: "testing", "test", "just checking", "hi", "brain", "asdf", "hello there".
+If unsure between Warm and Cold, and there is no clear business need, choose "Cold".
+
+STEP 2: Write the reply email to the customer (max 80 words):
+- Thank them by name.
+- For Hot/Warm: mention their requirement and say the team will contact them within 24 hours.
+- For Cold: politely ask them to share more details about what they need.
+- Never promise prices, discounts or deadlines.
+- Sign off as "${BUSINESS_NAME} Team".
+
+Return JSON with exactly two fields: "priority" (Hot, Warm or Cold) and "reply".`;
 
     const res = UrlFetchApp.fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
@@ -43,7 +51,7 @@ Return JSON with exactly two fields:
         headers: { 'x-goog-api-key': key },
         payload: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' }
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
         }),
         muteHttpExceptions: true
       });
@@ -51,17 +59,29 @@ Return JSON with exactly two fields:
     if (res.getResponseCode() !== 200) { Logger.log(res.getContentText()); return fallback; }
     const text = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
     const out = JSON.parse(text);
-    return { priority: out.priority || 'Warm', reply: out.reply || fallback.reply };
+
+    // Safety check: only allow the 3 valid labels
+    const valid = ['Hot', 'Warm', 'Cold'];
+    const priority = valid.includes(out.priority) ? out.priority : 'Warm';
+    return { priority: priority, reply: out.reply || fallback.reply };
   } catch (err) {
     Logger.log(err);
     return fallback;
   }
 }
 
-// Test the AI without submitting the form
+// Test the AI with 4 different leads at once
 function testAI() {
-  const result = analyzeLead('Rahul', 'I need a website for my clothing shop in Pune, want to start next week');
-  Logger.log(JSON.stringify(result, null, 2));
+  const tests = [
+    ['Rahul', 'I need an online store website for my clothing shop in Pune. Budget is ready, want to start next week.'],
+    ['Sneha', 'Thinking about a chatbot for my clinic to answer patient questions. Want to know more.'],
+    ['Riya', 'Testing'],
+    ['Rana', 'brain']
+  ];
+  tests.forEach(t => {
+    const r = analyzeLead(t[0], t[1]);
+    Logger.log(`${t[0]} → ${r.priority}  |  "${t[1]}"`);
+  });
 }
 
 // Runs automatically on every form submit
@@ -73,15 +93,12 @@ function onLeadFormSubmit(e) {
   const ai = analyzeLead(name, requirement);
 
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-  // "'" prefix keeps the phone number as text (preserves leading zeros)
   sheet.appendRow([new Date(), name, "'" + phone, 'Google Form', requirement, 'New', email, ai.priority, ai.reply]);
 
-  // 1. AI auto-reply to the customer
   if (email) {
     MailApp.sendEmail({ to: email, subject: `Thanks for reaching out, ${name}!`, body: ai.reply, name: BUSINESS_NAME });
   }
 
-  // 2. Alert to the owner
   const icon = ai.priority === 'Hot' ? '🔥' : ai.priority === 'Warm' ? '🔔' : '❄️';
   MailApp.sendEmail({
     to: EMAIL_TO,
@@ -92,7 +109,7 @@ function onLeadFormSubmit(e) {
   });
 }
 
-// Daily summary of all "New" leads, then marks them "Notified" (idempotent)
+// Daily 9 AM summary of all "New" leads
 function dailyLeadSummary() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
   const data = sheet.getDataRange().getValues();
@@ -118,13 +135,13 @@ function dailyLeadSummary() {
   newLeads.forEach(l => sheet.getRange(l.row, statusCol + 1).setValue('Notified'));
 }
 
-// Run once: daily 9 AM trigger (uses the project time zone)
+// Already done (keep): 9 AM daily trigger
 function createDailyTrigger() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyLeadSummary').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('dailyLeadSummary').timeBased().everyDays(1).atHour(9).create();
 }
 
-// Run once: form-submit trigger
+// Already done (keep): form submit trigger
 function createFormTrigger() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'onLeadFormSubmit').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('onLeadFormSubmit').forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onFormSubmit().create();
