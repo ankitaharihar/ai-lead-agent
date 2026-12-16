@@ -95,7 +95,7 @@ flowchart LR
  
 | Lead sheet | Customer receives | Owner receives |
 |---|---|---|
-| ![Sheet](screenshots/sheet.png) | ![Customer email](screenshots/customer-email.png) | ![Owner alert](screenshots/owner-alert.png) |
+| ![Sheet](sheet.png) | ![Customer email](customer-email.png) | ![Owner alert](owner-alert.png) |
  
 ---
  
